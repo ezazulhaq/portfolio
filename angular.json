@@ -51,7 +51,7 @@
               "src/assets/js/main.js"
             ],
             "server": "src/main.server.ts",
-            "prerender": true,
+            "outputMode": "server",
             "ssr": {
               "entry": "server.ts"
             }
@@ -75,15 +75,17 @@
             "development": {
               "optimization": false,
               "extractLicenses": false,
-              "sourceMap": true
+              "sourceMap": true,
+              "externalDependencies": ["@google/genai"]
             }
           },
           "defaultConfiguration": "production"
         },
         "serve": {
           "options": {
-            "port": 4201,
-            "proxyConfig": "proxy.conf.json"
+            "host": "0.0.0.0",
+            "port": 3000,
+            "allowedHosts": true
           },
           "builder": "@angular/build:dev-server",
           "configurations": {
