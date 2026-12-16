@@ -41,16 +41,16 @@ Ezazul specializes in architecting autonomous Agentic AI systems, enterprise RAG
    - WCAG 2.1 AA Accessibility compliance (keyboard navigation, ARIA, high contrast)
    - SCSS, Bootstrap 5.3, Tailwind CSS, responsive mobile-first UI
 
-4. Cloud, Containers & DevOps:
+4. Cloud, Containers & DevOps (GCP & AWS):
+   - Google Cloud Platform (GCP): Cloud Run, Cloud Functions, Compute Engine, GKE (Kubernetes), Secret Manager, IAM, Cloud Storage, Firebase Hosting/Firestore, and Vertex AI / Gemini API integrations
+   - Amazon Web Services (AWS): EC2, ECS/EKS, Lambda, S3, RDS, API Gateway, IAM, CloudWatch, and scalable microservices hosting
    - Firebase (Hosting, Cloud Functions v2, Cloud Firestore, Authentication, App Check)
-   - Google Cloud Platform (GCP) & Amazon Web Services (AWS)
-   - Docker containerization, multi-stage builds, registry optimization
-   - Kubernetes cluster orchestration
-   - CI/CD automation pipelines, Git, Linux environment administration
+   - Docker containerization, multi-stage builds, registry optimization, and Kubernetes cluster orchestration
+   - CI/CD automation pipelines (Jenkins, GitHub Actions), Git, Linux environment administration
 
 5. Databases & Security:
    - Cloud Firestore (NoSQL real-time document store)
-   - PostgreSQL, MySQL relational databases
+   - PostgreSQL, MySQL, Oracle, and AWS RDS relational databases
    - Redis caching
    - OWASP Top 10 mitigation, OAuth 2.0, JWT, role-based access control (RBAC)
 
@@ -63,6 +63,7 @@ Ezazul specializes in architecting autonomous Agentic AI systems, enterprise RAG
   - APIGEE Security Architecture: Implemented enterprise APIGEE API gateway with OAuth 2.0 authentication, enforcing strict security standards for sensitive customer healthcare information.
   - Ecosystem Integrations: Engineered Single Sign-On (SSO) integrations, transactional notification webhooks, and third-party APIs for seamless client access.
   - Real-Time WebRTC Diagnostics: Built WebRTC-based live call and interactive agent assistance, providing immediate real-time diagnostic support for healthcare equipment engineers and clients.
+  - Cloud-Native Architecture (GCP & AWS): Designed and deployed containerized microservices, serverless workloads, and automated CI/CD delivery pipelines across Google Cloud Platform (GCP) and Amazon Web Services (AWS).
   - Agentic AI Innovation: Designed internal RAG pipelines and exploratory Agentic AI tooling using MCP to boost engineering productivity.
 
 ## 2. Tata Consultancy Services (TCS) — Assistant Consultant & Technical Lead
