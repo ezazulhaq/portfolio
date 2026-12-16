@@ -288,8 +288,10 @@ export async function handleChatRequest(req: Request, res: Response): Promise<vo
   res.write(': keep-alive\n\n');
 
   let isClientConnected = true;
-  req.on('close', () => {
-    isClientConnected = false;
+  res.on('close', () => {
+    if (!res.writableEnded) {
+      isClientConnected = false;
+    }
   });
 
   const ai = new GoogleGenAI({
@@ -324,19 +326,37 @@ export async function handleChatRequest(req: Request, res: Response): Promise<vo
         model,
         input,
         system_instruction: EZAZ_PROFILE_CONTEXT,
+        generation_config: { thinking_level: 'low' },
         stream: true,
         store: false,
       });
 
+      let emittedText = false;
+
       for await (const event of stream) {
         if (!isClientConnected) break;
         if (event.event_type === 'step.delta' && event.delta.type === 'text' && event.delta.text) {
+          emittedText = true;
           res.write(`data: ${JSON.stringify({ text: event.delta.text })}\n\n`);
+        } else if (!emittedText && event.event_type === 'interaction.completed') {
+          const steps = event.interaction?.steps ?? [];
+          for (const step of steps) {
+            if (step.type === 'model_output' && Array.isArray(step.content)) {
+              for (const part of step.content) {
+                if (part.type === 'text' && part.text) {
+                  emittedText = true;
+                  res.write(`data: ${JSON.stringify({ text: part.text })}\n\n`);
+                }
+              }
+            }
+          }
         }
       }
 
-      streamedSuccessfully = true;
-      break;
+      if (emittedText || !isClientConnected) {
+        streamedSuccessfully = true;
+        break;
+      }
     } catch (err: unknown) {
       lastError = err;
       const errObj = err as { message?: string };
@@ -348,13 +368,17 @@ export async function handleChatRequest(req: Request, res: Response): Promise<vo
   }
 
   if (streamedSuccessfully) {
-    res.write('data: [DONE]\n\n');
-  } else if (isClientConnected) {
+    if (isClientConnected && !res.writableEnded) {
+      res.write('data: [DONE]\n\n');
+    }
+  } else if (isClientConnected && !res.writableEnded) {
     const errorMessage = formatUpstreamError(lastError);
     res.write(`event: error\ndata: ${JSON.stringify({ error: errorMessage })}\n\n`);
   }
 
-  res.end();
+  if (!res.writableEnded) {
+    res.end();
+  }
 }
 
 export async function handleLeadRequest(req: Request, res: Response): Promise<void> {
