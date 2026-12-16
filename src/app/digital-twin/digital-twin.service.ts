@@ -43,7 +43,7 @@ export class DigitalTwinService {
       role: 'model',
       content: `👋 **Hi there! I'm Ezazul's AI Digital Twin.**
 
-I'm grounded on Ezaz's verified 10+ years of engineering experience across **Genpact** and **TCS**, his production applications ([The Taqwa Tracker](https://thetaqwatracker.com/), [VividSpend](https://vividspend.chotabuziness.com)), and his architecture expertise in **Agentic AI, RAG, Spring Boot, Angular, and Cloud (GCP & AWS)**.
+I'm grounded on Ezaz's verified 10+ years of engineering experience across **Genpact** and **TCS**, his projects ([AuditAgent](https://github.com/ezazulhaq/auditagent), [The Taqwa Tracker](https://thetaqwatracker.com/), [VividSpend](https://vividspend.chotabuziness.com)), and his architecture expertise in **Agentic AI, RAG, Spring Boot, Angular, and Cloud (GCP & AWS)**.
 
 How can I help you today? You can select a quick question below or ask me anything directly!`,
       timestamp: new Date(),

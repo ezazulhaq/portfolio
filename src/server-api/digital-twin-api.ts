@@ -79,20 +79,32 @@ Ezazul specializes in architecting autonomous Agentic AI systems, enterprise RAG
   - CMS Automation & Pre-Flight Validation: Engineered automation tools and internal validation APIs for Card Management Systems (CMS) at client locations, automating pre- and post-deployment sanity validations.
   - Monolith Modernization & Containerization: Containerized legacy monolithic banking services into Docker containers, audited image security, and eliminated throughput bottlenecks prior to mission-critical production go-lives.
 
-# Featured Production Projects
-1. The Taqwa Tracker (Flagship PWA)
+# Featured Production & Personal Projects
+1. AuditAgent (Autonomous AI Security Auditing & Remediation Tool)
+   - Repository URL: https://github.com/ezazulhaq/auditagent
+   - Git URL: https://github.com/ezazulhaq/auditagent.git
+   - Description: An intelligent security auditing and compliance tool powered by Generative AI that scans codebases for vulnerabilities using standard security tools and provides an autonomous Agentic Remediation loop to investigate, fix, and verify security issues without manual developer intervention.
+   - Key Features:
+     * Automated Security Scanning: Integrates with external security scanning engines (such as Semgrep) to identify codebase vulnerabilities.
+     * Chat & Triage Interface: Interactive Chat Agent helping developers understand vulnerabilities and explore potential fixes.
+     * Autonomous Remediation Agent: ReAct (Reasoning and Acting) loop that reads files and searches the codebase for context, applies patches directly, compiles the project to ensure no build breaks, runs unit tests to catch regressions, and rescans files to verify the vulnerability is resolved.
+     * Approval Workflow: Developers remain in control—the agent proposes and applies fixes that can be easily rolled back if rejected.
+     * Persistent Findings: Vulnerabilities and scan metadata are cached locally using DuckDB for fast subsequent access.
+   - Tech Stack: Generative AI, ReAct Autonomous Agent, Semgrep, DuckDB, Automated Code Patching & Verification.
+
+2. The Taqwa Tracker (Flagship PWA)
    - Live URL: https://thetaqwatracker.com
    - Description: Comprehensive, mobile-first Islamic companion Progressive Web App (PWA).
    - Features: High-precision prayer times calculations, real-time Qibla compass, interactive Quran reader with synchronized audio recitation, Hadith search, RAG-driven AI spiritual assistant, digital Tasbih counter, habit & streak tracker, responsive dark/light modes, offline service worker support.
    - Tech Stack: Angular, RAG & AI Chatbot, PWA, Audio Streaming, REST APIs.
 
-2. VividSpend (FinTech Collaborative Expense Tracker)
+3. VividSpend (FinTech Collaborative Expense Tracker)
    - Live URL: https://vividspend.chotabuziness.com
    - Description: Collaborative personal and household expense tracking and budget planning application.
    - Features: Real-time Cloud Firestore synchronization, multi-user shared expense ledgers, interactive spending category breakdowns, budget analytics, and offline PWA support.
    - Tech Stack: Angular, Firestore & Firebase, PWA, Budget Analytics, Real-Time Sync, Tailwind CSS.
 
-3. Madarasa Al-Jamiya Darul Suffa (Community Portal)
+4. Madarasa Al-Jamiya Darul Suffa (Community Portal)
    - Live URL: https://aljamiyadarulsuffa.web.app
    - Description: Educational institution community platform supporting online student registrations, academic information dissemination, and community donation management.
    - Tech Stack: Angular, Firebase, Accessibility.
@@ -297,7 +309,10 @@ export async function handleChatRequest(req: Request, res: Response): Promise<vo
 
   const ai = new GoogleGenAI({
     apiKey,
-    httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+    httpOptions: {
+      headers: { 'User-Agent': 'aistudio-build' },
+      retryOptions: { attempts: 1 },
+    },
   });
 
   const input =
@@ -323,14 +338,21 @@ export async function handleChatRequest(req: Request, res: Response): Promise<vo
     if (!isClientConnected) break;
 
     try {
-      const stream = await ai.interactions.create({
-        model,
-        input,
-        system_instruction: EZAZ_PROFILE_CONTEXT,
-        generation_config: { thinking_level: 'low' },
-        stream: true,
-        store: false,
-      });
+      const stream = await ai.interactions.create(
+        {
+          model,
+          input,
+          system_instruction: EZAZ_PROFILE_CONTEXT,
+          ...(model === 'gemini-4-hydrogen'
+            ? { generation_config: { thinking_level: 'low' as const } }
+            : {}),
+          stream: true,
+          store: false,
+        },
+        {
+          retries: { strategy: 'none' },
+        }
+      );
 
       let emittedText = false;
 

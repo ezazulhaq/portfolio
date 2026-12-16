@@ -41,7 +41,7 @@ export class DigitalTwinComponent implements AfterViewChecked {
     { label: 'Agentic AI & RAG Experience', prompt: 'Tell me about your experience architecting Agentic AI systems and RAG pipelines.' },
     { label: 'GE Healthcare & APIGEE', prompt: 'What were your key accomplishments and architecture decisions for GE Healthcare at Genpact?' },
     { label: 'Core Banking at TCS', prompt: 'Tell me about the core banking implementations you led at TCS and your security achievements.' },
-    { label: 'The Taqwa Tracker & VividSpend', prompt: 'Tell me about your live production apps: The Taqwa Tracker and VividSpend.' },
+    { label: 'AuditAgent, Taqwa Tracker & VividSpend', prompt: 'Tell me about your projects: AuditAgent, The Taqwa Tracker, and VividSpend.' },
     { label: 'Hiring & Availability', prompt: 'Are you currently open for contract consulting or lead engineering roles, and how can we connect?' },
   ];
 
