@@ -205,14 +205,49 @@ export function validateChatPayload(body: unknown): {
   };
 }
 
-const DEFAULT_MODEL = process.env['GEMINI_MODEL'] || 'gemini-3.8-flash';
-const FALLBACK_MODELS = ['gemini-3.1-flash-lite', 'gemini-3.5-flash-lite', 'gemini-2.5-flash'];
+const DEFAULT_MODEL = 'gemini-4-hydrogen';
+const FALLBACK_MODELS = ['gemini-3.5-flash-lite'];
+
+function isApiKeyError(err: unknown): boolean {
+  const errObj = err as { status?: number; code?: number; message?: string } | null;
+  const status = errObj?.status ?? errObj?.code;
+  const msg = String(errObj?.message || err || '');
+  return (
+    status === 401 ||
+    status === 403 ||
+    msg.includes('API_KEY_INVALID') ||
+    msg.includes('API key not valid') ||
+    msg.includes('PERMISSION_DENIED')
+  );
+}
+
+function isPlaceholderApiKey(key: string): boolean {
+  const trimmed = key.trim();
+  return (
+    trimmed.length === 0 ||
+    trimmed === 'MY_GEMINI_API_KEY' ||
+    trimmed === 'YOUR_GEMINI_API_KEY' ||
+    trimmed === 'undefined'
+  );
+}
+
+function formatUpstreamError(err: unknown): string {
+  if (isApiKeyError(err)) {
+    return 'The configured Gemini API key is invalid or unauthorized. Please check or select a valid GEMINI_API_KEY in Settings > Secrets.';
+  }
+  const errObj = err as { status?: number; message?: string } | null;
+  const rawMessage = errObj?.message || '';
+  if (rawMessage.includes('RESOURCE_EXHAUSTED') || errObj?.status === 429) {
+    return 'Gemini API quota exceeded. Please try again shortly or check your API key quota in Settings > Secrets.';
+  }
+  return rawMessage || 'Failed to generate response from digital twin.';
+}
 
 export function handleHealthRequest(_req: Request, res: Response): void {
   res.json({
     status: 'ok',
     service: 'ezaz-digital-twin-api',
-    model: process.env['GEMINI_MODEL'] || 'gemini-3.8-flash',
+    model: DEFAULT_MODEL,
     timestamp: new Date().toISOString(),
   });
 }
@@ -235,10 +270,10 @@ export async function handleChatRequest(req: Request, res: Response): Promise<vo
 
   const { message, history = [] } = validation;
 
-  const apiKey = process.env['GEMINI_API_KEY'] || process.env['GOOGLE_API_KEY'];
-  if (!apiKey) {
-    res.status(500).json({
-      error: 'GEMINI_API_KEY is not configured on the server.',
+  const apiKey = process.env['GEMINI_API_KEY'];
+  if (!apiKey || isPlaceholderApiKey(apiKey)) {
+    res.status(503).json({
+      error: 'GEMINI_API_KEY is not configured or is using a placeholder value. Please select or set a valid API key in Settings > Secrets.',
     });
     return;
   }
@@ -257,20 +292,26 @@ export async function handleChatRequest(req: Request, res: Response): Promise<vo
     isClientConnected = false;
   });
 
-  const ai = new GoogleGenAI({ apiKey });
+  const ai = new GoogleGenAI({
+    apiKey,
+    httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+  });
 
-  const contents = [
-    ...history.map((turn) => ({
-      role: turn.role,
-      parts: [{ text: turn.content }],
-    })),
-    {
-      role: 'user',
-      parts: [{ text: message }],
-    },
-  ];
+  const input =
+    history.length > 0
+      ? [
+          ...history.map((turn) => ({
+            type: turn.role === 'user' ? ('user_input' as const) : ('model_output' as const),
+            content: [{ type: 'text' as const, text: turn.content }],
+          })),
+          {
+            type: 'user_input' as const,
+            content: [{ type: 'text' as const, text: message }],
+          },
+        ]
+      : message;
 
-  const modelsToTry = [DEFAULT_MODEL, ...FALLBACK_MODELS.filter((m) => m !== DEFAULT_MODEL)];
+  const modelsToTry = [DEFAULT_MODEL, ...FALLBACK_MODELS];
 
   let streamedSuccessfully = false;
   let lastError: unknown = null;
@@ -279,20 +320,18 @@ export async function handleChatRequest(req: Request, res: Response): Promise<vo
     if (!isClientConnected) break;
 
     try {
-      const responseStream = await ai.models.generateContentStream({
+      const stream = await ai.interactions.create({
         model,
-        contents,
-        config: {
-          systemInstruction: EZAZ_PROFILE_CONTEXT,
-          temperature: 0.65,
-        },
+        input,
+        system_instruction: EZAZ_PROFILE_CONTEXT,
+        stream: true,
+        store: false,
       });
 
-      for await (const chunk of responseStream) {
+      for await (const event of stream) {
         if (!isClientConnected) break;
-        const textChunk = chunk.text;
-        if (textChunk) {
-          res.write(`data: ${JSON.stringify({ text: textChunk })}\n\n`);
+        if (event.event_type === 'step.delta' && event.delta.type === 'text' && event.delta.text) {
+          res.write(`data: ${JSON.stringify({ text: event.delta.text })}\n\n`);
         }
       }
 
@@ -300,9 +339,9 @@ export async function handleChatRequest(req: Request, res: Response): Promise<vo
       break;
     } catch (err: unknown) {
       lastError = err;
-      const errObj = err as { status?: number; message?: string };
-      console.warn(`Model ${model} failed, attempting next fallback model:`, errObj?.message || err);
-      if (errObj?.status === 401 || errObj?.status === 403) {
+      const errObj = err as { message?: string };
+      console.warn(`Model ${model} failed:`, errObj?.message || err);
+      if (isApiKeyError(err)) {
         break;
       }
     }
@@ -311,8 +350,7 @@ export async function handleChatRequest(req: Request, res: Response): Promise<vo
   if (streamedSuccessfully) {
     res.write('data: [DONE]\n\n');
   } else if (isClientConnected) {
-    const errObj = lastError as { message?: string } | null;
-    const errorMessage = errObj?.message || 'Failed to generate response from digital twin.';
+    const errorMessage = formatUpstreamError(lastError);
     res.write(`event: error\ndata: ${JSON.stringify({ error: errorMessage })}\n\n`);
   }
 
