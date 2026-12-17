@@ -9,14 +9,29 @@
                     <p>Over 10 years of progressive leadership and engineering experience driving autonomous Agentic AI architectures, RAG systems, enterprise microservices, digital banking transformations, and GCP &amp; AWS cloud deployments.</p>
                 </div>
                 <div class="resume-actions">
+                    <a [href]="resumeDownload.downloadUrl"
+                       [attr.download]="resumeDownload.downloadFilename"
+                       (click)="resumeDownload.triggerDownload($event)"
+                       [attr.aria-busy]="resumeDownload.isDownloading()"
+                       class="btn btn-primary btn-sm resume-download-btn"
+                       aria-label="Download full resume as PDF">
+                        <i class="bi me-1" [class.bi-file-earmark-arrow-down-fill]="!resumeDownload.isDownloading()" [class.bi-hourglass-split]="resumeDownload.isDownloading()"></i>
+                        <span>{{ resumeDownload.isDownloading() ? 'Generating PDF...' : 'Download Resume (PDF)' }}</span>
+                    </a>
                     <button type="button" class="btn btn-outline-primary btn-sm" (click)="printResume()" aria-label="Print or save resume summary">
                         <i class="bi bi-printer me-1"></i> Print / Save Summary
                     </button>
-                    <a href="#contact" class="btn btn-primary btn-sm scrollto ms-2">
+                    <a href="#contact" class="btn btn-outline-secondary btn-sm scrollto">
                         <i class="bi bi-envelope me-1"></i> Contact Me
                     </a>
                 </div>
             </div>
+            @if (resumeDownload.downloadError()) {
+                <div class="alert alert-warning py-2 px-3 mt-3 mb-0 small" role="alert">
+                    <i class="bi bi-exclamation-triangle-fill me-1"></i>
+                    {{ resumeDownload.downloadError() }}
+                </div>
+            }
         </div>
 
         <div class="row g-4">

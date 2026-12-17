@@ -61,6 +61,17 @@
                             <i class="bx bx-envelope"></i> <span>Contact</span>
                         </a>
                     </li>
+                    <li class="nav-resume-item">
+                        <a [href]="resumeDownload.downloadUrl"
+                           [attr.download]="resumeDownload.downloadFilename"
+                           (click)="resumeDownload.triggerDownload($event)"
+                           [attr.aria-busy]="resumeDownload.isDownloading()"
+                           class="nav-link nav-resume-download"
+                           aria-label="Download Full Resume as PDF">
+                            <i class="bx" [class.bx-download]="!resumeDownload.isDownloading()" [class.bx-loader-alt]="resumeDownload.isDownloading()" [class.bx-spin]="resumeDownload.isDownloading()"></i>
+                            <span>{{ resumeDownload.isDownloading() ? 'Preparing PDF...' : 'Download Resume' }}</span>
+                        </a>
+                    </li>
                 </ul>
             </nav><!-- .nav-menu -->
         </div>

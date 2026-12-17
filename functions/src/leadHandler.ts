@@ -1,47 +1,70 @@
 import { Request, Response } from 'express';
 import * as admin from 'firebase-admin';
-import { checkRateLimit } from './security';
+import { checkRateLimit, getClientIp, sanitizeText } from './security';
 
 /**
- * Handles recording visitor / recruiter inquiries from the digital twin into Firestore
+ * Handles recording visitor / recruiter inquiries into Firestore with honeypot & rate-limit safeguards
  */
 export async function handleLeadRequest(req: Request, res: Response): Promise<void> {
-  const rateLimit = checkRateLimit(req);
+  const rateLimit = checkRateLimit(req, 'lead');
   if (!rateLimit.allowed) {
-    res.status(429).json({ error: 'Too many requests. Please try again in a few moments.' });
+    if (rateLimit.retryAfterSeconds) {
+      res.setHeader('Retry-After', String(rateLimit.retryAfterSeconds));
+    }
+    res.status(429).json({ error: 'Too many submissions. Please wait a minute before trying again.' });
     return;
   }
 
-  const { name, email, company, message } = req.body || {};
+  if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
+    res.status(400).json({ error: 'Invalid request body' });
+    return;
+  }
 
-  if (!name || typeof name !== 'string' || name.trim().length === 0) {
+  const body = req.body as Record<string, unknown>;
+  const honeypot = body.website ?? body.honeypot;
+  if (typeof honeypot === 'string' && honeypot.trim().length > 0) {
+    res.status(200).json({
+      success: true,
+      message: 'Thank you! Your message has been received by Ezaz. He will get back to you shortly.',
+    });
+    return;
+  }
+
+  const cleanName = sanitizeText(body.name, 100, false);
+  const cleanEmail = sanitizeText(body.email, 150, false).toLowerCase();
+  const cleanCompany = sanitizeText(body.company, 150, false);
+  const cleanSubject = sanitizeText(body.subject, 150, false);
+  const cleanMessage = sanitizeText(body.message, 2000, true);
+  const source = body.source === 'contact-form' ? 'contact-form' : 'digital-twin-chat';
+
+  if (cleanName.length === 0) {
     res.status(400).json({ error: 'Name is required' });
     return;
   }
 
-  if (!email || typeof email !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+  if (cleanEmail.length === 0 || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleanEmail)) {
     res.status(400).json({ error: 'A valid email address is required' });
     return;
   }
 
-  if (!message || typeof message !== 'string' || message.trim().length === 0) {
+  if (cleanMessage.length === 0) {
     res.status(400).json({ error: 'Message or inquiry details are required' });
     return;
   }
 
   try {
     const db = admin.firestore();
-    const forwarded = req.headers['x-forwarded-for'];
-    const ip = typeof forwarded === 'string' ? forwarded.split(',')[0].trim() : req.socket.remoteAddress || 'unknown';
+    const ip = getClientIp(req);
 
     const docRef = await db.collection('leads').add({
-      name: name.trim().slice(0, 150),
-      email: email.trim().toLowerCase().slice(0, 150),
-      company: typeof company === 'string' ? company.trim().slice(0, 150) : '',
-      message: message.trim().slice(0, 2000),
-      source: 'digital-twin-chat',
-      userAgent: req.headers['user-agent']?.slice(0, 255) || '',
-      ip: ip.replace(/:[0-9a-fA-F]+$/, ':*'), // Anonymize last octet/hextet for privacy
+      name: cleanName,
+      email: cleanEmail,
+      company: cleanCompany,
+      subject: cleanSubject,
+      message: cleanMessage,
+      source,
+      userAgent: sanitizeText(req.headers['user-agent'], 255, false),
+      ip: ip.replace(/:[0-9a-fA-F]+$/, ':*'),
       createdAt: admin.firestore.FieldValue.serverTimestamp(),
     });
 
@@ -50,11 +73,10 @@ export async function handleLeadRequest(req: Request, res: Response): Promise<vo
       message: 'Thank you! Your message has been received by Ezaz. He will get back to you shortly.',
       leadId: docRef.id,
     });
-  } catch (err: any) {
+  } catch (err) {
     console.error('Error saving lead to Firestore:', err);
     res.status(500).json({
       error: 'Failed to record your inquiry. Please feel free to email ezazulhaq.it@gmail.com directly.',
     });
   }
 }
-

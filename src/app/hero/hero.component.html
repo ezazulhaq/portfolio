@@ -16,6 +16,15 @@
                 <i class="bi bi-robot"></i>
                 <span>Ask AI Twin</span>
             </button>
+            <a [href]="resumeDownload.downloadUrl"
+               [attr.download]="resumeDownload.downloadFilename"
+               (click)="resumeDownload.triggerDownload($event)"
+               [attr.aria-busy]="resumeDownload.isDownloading()"
+               class="btn btn-hero-resume"
+               aria-label="Download Ezazul Haq Abdul's full resume as PDF">
+                <i class="bi" [class.bi-file-earmark-arrow-down-fill]="!resumeDownload.isDownloading()" [class.bi-hourglass-split]="resumeDownload.isDownloading()"></i>
+                <span>{{ resumeDownload.isDownloading() ? 'Preparing PDF...' : 'Download Resume' }}</span>
+            </a>
             <a href="#resume" class="btn btn-hero-primary scrollto">
                 <i class="bx bx-briefcase-alt-2"></i>
                 <span>View Experience</span>

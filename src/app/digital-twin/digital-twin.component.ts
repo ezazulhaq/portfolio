@@ -6,36 +6,57 @@ import {
   AfterViewChecked,
   HostListener,
   PLATFORM_ID,
-  signal,
 } from '@angular/core';
 import { CommonModule, isPlatformBrowser } from '@angular/common';
-import { FormsModule } from '@angular/forms';
-import { DigitalTwinService, LeadSubmission } from './digital-twin.service';
+import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
+import { DigitalTwinService } from './digital-twin.service';
+import { ResumeDownloadService } from '../resume/resume-download.service';
 
 @Component({
   selector: 'app-digital-twin',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, ReactiveFormsModule],
   templateUrl: './digital-twin.component.html',
   styleUrl: './digital-twin.component.scss',
 })
 export class DigitalTwinComponent implements AfterViewChecked {
   protected readonly twinService = inject(DigitalTwinService);
+  protected readonly resumeDownload = inject(ResumeDownloadService);
   private readonly platformId = inject(PLATFORM_ID);
 
   @ViewChild('chatScrollContainer') private scrollContainer?: ElementRef<HTMLDivElement>;
   @ViewChild('messageInput') private messageInputField?: ElementRef<HTMLTextAreaElement>;
 
-  userInput = '';
   private shouldScrollToBottom = false;
 
-  // Lead form model
-  leadData: LeadSubmission = {
-    name: '',
-    email: '',
-    company: '',
-    message: '',
-  };
+  readonly chatInputControl = new FormControl('', {
+    nonNullable: true,
+    validators: [Validators.maxLength(1000)],
+  });
+
+  readonly leadForm = new FormGroup({
+    name: new FormControl('', {
+      nonNullable: true,
+      validators: [Validators.required, Validators.maxLength(100)],
+    }),
+    email: new FormControl('', {
+      nonNullable: true,
+      validators: [Validators.required, Validators.email, Validators.maxLength(150)],
+    }),
+    company: new FormControl('', {
+      nonNullable: true,
+      validators: [Validators.maxLength(150)],
+    }),
+    message: new FormControl('', {
+      nonNullable: true,
+      validators: [Validators.required, Validators.maxLength(2000)],
+    }),
+    // Invisible honeypot field for automated bot mitigation
+    website: new FormControl('', {
+      nonNullable: true,
+      validators: [Validators.maxLength(200)],
+    }),
+  });
 
   starterPrompts = [
     { label: 'Agentic AI & RAG Experience', prompt: 'Tell me about your experience architecting Agentic AI systems and RAG pipelines.' },
@@ -81,10 +102,10 @@ export class DigitalTwinComponent implements AfterViewChecked {
   }
 
   sendCurrentMessage(): void {
-    const text = this.userInput.trim();
+    const text = this.chatInputControl.value.trim();
     if (!text || this.twinService.isLoading()) return;
 
-    this.userInput = '';
+    this.chatInputControl.setValue('');
     this.twinService.sendMessage(text);
     this.shouldScrollToBottom = true;
   }
@@ -111,13 +132,23 @@ export class DigitalTwinComponent implements AfterViewChecked {
   }
 
   async submitLeadForm(): Promise<void> {
-    if (!this.leadData.name || !this.leadData.email || !this.leadData.message) {
+    if (this.leadForm.invalid) {
+      this.leadForm.markAllAsTouched();
       return;
     }
 
-    const success = await this.twinService.submitLead(this.leadData);
+    const raw = this.leadForm.getRawValue();
+    const success = await this.twinService.submitLead({
+      name: raw.name.trim(),
+      email: raw.email.trim(),
+      company: raw.company.trim(),
+      message: raw.message.trim(),
+      website: raw.website,
+      source: 'digital-twin-chat',
+    });
+
     if (success) {
-      this.leadData = { name: '', email: '', company: '', message: '' };
+      this.leadForm.reset();
       this.shouldScrollToBottom = true;
     }
   }
@@ -133,19 +164,56 @@ export class DigitalTwinComponent implements AfterViewChecked {
   }
 
   /**
-   * Safe lightweight markdown formatter
+   * Validates and escapes URLs extracted from escaped markdown so only allowlisted schemes render.
+   */
+  private sanitizeMarkdownUrl(escapedUrl: string): string | null {
+    const candidate = escapedUrl
+      .replace(/&amp;/g, '&')
+      .trim();
+
+    if (/["'<>`\s]/.test(candidate)) {
+      return null;
+    }
+
+    if (candidate === '/api/resume/pdf') {
+      return candidate;
+    }
+
+    if (/^(mailto|tel):[^\s]+$/i.test(candidate)) {
+      return candidate.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+    }
+
+    try {
+      const parsed = new URL(candidate);
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+        return parsed.href.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+      }
+    } catch {
+      return null;
+    }
+
+    return null;
+  }
+
+  /**
+   * Safe lightweight markdown formatter with full HTML attribute escaping & URL scheme allowlist
    */
   formatMarkdown(rawText: string): string {
     if (!rawText) return '';
 
-    // 1. Escape HTML
+    // 1. Escape all HTML characters including quotes before formatting
     let escaped = rawText
       .replace(/&/g, '&amp;')
       .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;');
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
 
     // 2. Code blocks ```code```
-    escaped = escaped.replace(/```([a-z]*)\n([\s\S]*?)```/g, '<pre class="chat-code-block"><code>$2</code></pre>');
+    escaped = escaped.replace(
+      /```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g,
+      '<pre class="chat-code-block"><code>$2</code></pre>'
+    );
 
     // 3. Inline code `code`
     escaped = escaped.replace(/`([^`]+)`/g, '<code class="chat-inline-code">$1</code>');
@@ -156,19 +224,20 @@ export class DigitalTwinComponent implements AfterViewChecked {
     // 5. Italic *text*
     escaped = escaped.replace(/\*([^*]+)\*/g, '<em>$1</em>');
 
-    // 6. Markdown links [text](url)
-    escaped = escaped.replace(
-      /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,
-      '<a href="$2" target="_blank" rel="noopener noreferrer" class="chat-link">$1 <i class="bi bi-box-arrow-up-right small"></i></a>'
-    );
-    escaped = escaped.replace(
-      /\[([^\]]+)\]\((mailto:[^\s)]+)\)/g,
-      '<a href="$2" class="chat-link">$1</a>'
-    );
-    escaped = escaped.replace(
-      /\[([^\]]+)\]\((tel:[^\s)]+)\)/g,
-      '<a href="$2" class="chat-link">$1</a>'
-    );
+    // 6. Strict allowlisted Markdown links [text](url)
+    escaped = escaped.replace(/\[([^\]]+)\]\(([^\s)]+)\)/g, (_match, label: string, rawUrl: string) => {
+      const safeHref = this.sanitizeMarkdownUrl(rawUrl);
+      if (!safeHref) {
+        return label;
+      }
+      if (safeHref === '/api/resume/pdf') {
+        return `<a href="${safeHref}" download="Ezazul_Haq_Abdul_Resume.pdf" class="chat-link">${label} <i class="bi bi-file-earmark-arrow-down small"></i></a>`;
+      }
+      if (safeHref.startsWith('mailto:') || safeHref.startsWith('tel:')) {
+        return `<a href="${safeHref}" class="chat-link">${label}</a>`;
+      }
+      return `<a href="${safeHref}" target="_blank" rel="noopener noreferrer" class="chat-link">${label} <i class="bi bi-box-arrow-up-right small"></i></a>`;
+    });
 
     // 7. Bullet lists
     escaped = escaped.replace(/(?:^|\n)[*-] (.+)/g, '<div class="chat-bullet">&bull; $1</div>');
@@ -180,4 +249,3 @@ export class DigitalTwinComponent implements AfterViewChecked {
     return escaped;
   }
 }
-

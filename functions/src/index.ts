@@ -11,8 +11,16 @@ if (!admin.apps.length) {
 }
 
 const app = express();
+app.disable('x-powered-by');
+app.set('trust proxy', 1);
 
-// Configure CORS
+app.use((_req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  next();
+});
+
+// Configure CORS with exact origin allowlist
 app.use(
   cors({
     origin: (origin, callback) => {
@@ -23,18 +31,17 @@ app.use(
       }
     },
     methods: ['GET', 'POST', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization'],
+    allowedHeaders: ['Content-Type'],
   })
 );
 
 app.use(express.json({ limit: '64kb' }));
 
 // Health check route
-app.get(['/api/health', '/health'], (req, res) => {
+app.get(['/api/health', '/health'], (_req, res) => {
   res.json({
     status: 'ok',
     service: 'ezaz-digital-twin-api',
-    model: process.env.GEMINI_MODEL || 'gemini-3.8-flash',
     timestamp: new Date().toISOString(),
   });
 });

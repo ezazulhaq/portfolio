@@ -1,4 +1,5 @@
-import { Component } from '@angular/core';
+import { Component, inject } from '@angular/core';
+import { ResumeDownloadService } from '../resume/resume-download.service';
 
 @Component({
   selector: 'app-header',
@@ -7,5 +8,6 @@ import { Component } from '@angular/core';
   styleUrl: './header.component.scss'
 })
 export class HeaderComponent {
+  protected readonly resumeDownload = inject(ResumeDownloadService);
   currentYear = new Date().getFullYear();
 }

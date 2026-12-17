@@ -1,5 +1,6 @@
 import { Component, inject, PLATFORM_ID } from '@angular/core';
 import { isPlatformBrowser } from '@angular/common';
+import { ResumeDownloadService } from './resume-download.service';
 
 @Component({
   selector: 'app-resume',
@@ -9,6 +10,7 @@ import { isPlatformBrowser } from '@angular/common';
 })
 export class ResumeComponent {
   private readonly platformId = inject(PLATFORM_ID);
+  protected readonly resumeDownload = inject(ResumeDownloadService);
 
   printResume() {
     if (isPlatformBrowser(this.platformId)) {

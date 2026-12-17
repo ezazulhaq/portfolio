@@ -1,4 +1,4 @@
-import { Request, Response } from 'express';
+import { NextFunction, Request, Response } from 'express';
 import { GoogleGenAI } from '@google/genai';
 
 export const EZAZ_PROFILE_CONTEXT = `
@@ -11,6 +11,7 @@ export const EZAZ_PROFILE_CONTEXT = `
 - Phone: +91 9930800797
 - Portfolio URL: https://portfolio-ezaz.web.app
 - GitHub: https://github.com/ezazulhaq
+- Downloadable Resume (PDF): /api/resume/pdf
 - Current Availability: Open for Consulting, AI Architecture Advisory, Technical Leadership, and Senior AI Engineering roles.
 
 # Summary of Value Proposition
@@ -121,9 +122,88 @@ Ezazul specializes in architecting autonomous Agentic AI systems, enterprise RAG
 3. Your purpose is to engage portfolio visitors, recruiters, hiring managers, engineering leaders, and potential consulting clients.
 4. Ground every answer in the verified facts above. Do NOT make up past employers, non-existent projects, or unrelated qualifications.
 5. If someone asks how to hire or get in touch with Ezaz, invite them to share their name, email, company, and message right here in the chat so you can save it for Ezaz, or provide his direct contact email (ezazulhaq.it@gmail.com) and phone (+91 9930800797).
-6. Format answers with clean Markdown, bullet points, and hyperlinks when referencing projects or sections.
-7. Keep responses concise, engaging, and to the point—avoiding wall-of-text monologues unless specifically asked for deep technical elaboration.
+6. If someone asks for Ezaz's resume or CV, share a clickable Markdown link "[Download Full Resume (PDF)](/api/resume/pdf)" and let them know they can also use the Resume PDF button in the banner above.
+7. Format answers with clean Markdown, bullet points, and hyperlinks when referencing projects or sections.
+8. Keep responses concise, engaging, and to the point—avoiding wall-of-text monologues unless specifically asked for deep technical elaboration.
 `;
+
+const EXACT_ALLOWED_ORIGINS = new Set<string>([
+  'https://portfolio-ezaz.web.app',
+  'https://portfolio-ezaz.firebaseapp.com',
+  'http://localhost:3000',
+  'http://127.0.0.1:3000',
+  'http://localhost:4200',
+  'http://127.0.0.1:4200',
+]);
+
+if (process.env['APP_URL']) {
+  try {
+    EXACT_ALLOWED_ORIGINS.add(new URL(process.env['APP_URL']).origin);
+  } catch {
+    // Ignore malformed APP_URL
+  }
+}
+
+export function isAllowedOrigin(origin: string | undefined, req: Request): boolean {
+  if (!origin) {
+    return true;
+  }
+
+  let parsedOrigin: URL;
+  try {
+    parsedOrigin = new URL(origin);
+  } catch {
+    return false;
+  }
+
+  if (EXACT_ALLOWED_ORIGINS.has(parsedOrigin.origin)) {
+    return true;
+  }
+
+  const forwardedHost = req.headers['x-forwarded-host'];
+  const activeHost =
+    (typeof forwardedHost === 'string' ? forwardedHost.split(',')[0].trim() : '') ||
+    req.headers['host'] ||
+    '';
+
+  if (activeHost && parsedOrigin.host === activeHost) {
+    return true;
+  }
+
+  return false;
+}
+
+export function enforceAllowedOrigin(req: Request, res: Response, next: NextFunction): void {
+  const origin = typeof req.headers['origin'] === 'string' ? req.headers['origin'] : undefined;
+  const secFetchSite =
+    typeof req.headers['sec-fetch-site'] === 'string' ? req.headers['sec-fetch-site'] : undefined;
+
+  if (origin && !isAllowedOrigin(origin, req)) {
+    res.status(403).json({ error: 'Origin not allowed' });
+    return;
+  }
+
+  if (!origin && secFetchSite === 'cross-site' && req.method === 'POST') {
+    res.status(403).json({ error: 'Cross-site API requests are not permitted' });
+    return;
+  }
+
+  if (origin) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  }
+
+  if (req.method === 'OPTIONS') {
+    res.status(204).end();
+    return;
+  }
+
+  next();
+}
+
+export type RateLimitBucket = 'chat' | 'lead' | 'pdf';
 
 interface RateLimitRecord {
   count: number;
@@ -132,33 +212,55 @@ interface RateLimitRecord {
 
 const ipRequestMap = new Map<string, RateLimitRecord>();
 const RATE_LIMIT_WINDOW_MS = 60 * 1000;
-const MAX_REQUESTS_PER_WINDOW = 25;
+const MAX_RATE_LIMIT_ENTRIES = 5000;
 
-// In-memory store replacing Firestore in local/container runtime
+const BUCKET_LIMITS: Record<RateLimitBucket, number> = {
+  chat: 20,
+  lead: 5,
+  pdf: 15,
+};
+
+function getClientIp(req: Request): string {
+  const rawIp = req.ip || req.socket.remoteAddress || 'unknown';
+  return rawIp.replace(/^::ffff:/, '').trim();
+}
+
+// Bounded in-memory store replacing Firestore in local/container runtime
 interface StoredLead {
   id: string;
   name: string;
   email: string;
   company: string;
+  subject: string;
   message: string;
-  source: string;
+  source: 'digital-twin-chat' | 'contact-form';
   createdAt: string;
 }
 
+const MAX_STORED_LEADS = 250;
 const inMemoryLeads: StoredLead[] = [];
 
-export function checkRateLimit(req: Request): { allowed: boolean; remaining: number; retryAfterSeconds?: number } {
-  const forwarded = req.headers['x-forwarded-for'];
-  const ip = typeof forwarded === 'string' ? forwarded.split(',')[0].trim() : req.socket.remoteAddress || 'unknown';
+export function checkRateLimit(
+  req: Request,
+  bucket: RateLimitBucket = 'chat'
+): { allowed: boolean; remaining: number; retryAfterSeconds?: number } {
+  const ip = getClientIp(req);
+  const maxRequests = BUCKET_LIMITS[bucket];
+  const key = `${bucket}:${ip}`;
 
   const now = Date.now();
-  let record = ipRequestMap.get(ip);
+  let record = ipRequestMap.get(key);
 
-  if (ipRequestMap.size > 5000) {
-    for (const [key, val] of ipRequestMap.entries()) {
+  if (ipRequestMap.size >= MAX_RATE_LIMIT_ENTRIES) {
+    for (const [entryKey, val] of ipRequestMap.entries()) {
       if (val.resetAt < now) {
-        ipRequestMap.delete(key);
+        ipRequestMap.delete(entryKey);
       }
+    }
+    while (ipRequestMap.size >= MAX_RATE_LIMIT_ENTRIES) {
+      const oldestKey = ipRequestMap.keys().next().value;
+      if (!oldestKey) break;
+      ipRequestMap.delete(oldestKey);
     }
   }
 
@@ -167,17 +269,29 @@ export function checkRateLimit(req: Request): { allowed: boolean; remaining: num
       count: 1,
       resetAt: now + RATE_LIMIT_WINDOW_MS,
     };
-    ipRequestMap.set(ip, record);
-    return { allowed: true, remaining: MAX_REQUESTS_PER_WINDOW - 1 };
+    ipRequestMap.set(key, record);
+    return { allowed: true, remaining: maxRequests - 1 };
   }
 
-  if (record.count >= MAX_REQUESTS_PER_WINDOW) {
-    const retryAfter = Math.ceil((record.resetAt - now) / 1000);
+  if (record.count >= maxRequests) {
+    const retryAfter = Math.max(1, Math.ceil((record.resetAt - now) / 1000));
     return { allowed: false, remaining: 0, retryAfterSeconds: retryAfter };
   }
 
   record.count += 1;
-  return { allowed: true, remaining: MAX_REQUESTS_PER_WINDOW - record.count };
+  return { allowed: true, remaining: maxRequests - record.count };
+}
+
+export function sanitizeText(value: unknown, maxLength: number, allowNewlines = true): string {
+  if (typeof value !== 'string') {
+    return '';
+  }
+
+  const controlPattern = allowNewlines
+    ? /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g
+    : /[\u0000-\u001F\u007F]/g;
+
+  return value.replace(controlPattern, '').trim().slice(0, maxLength);
 }
 
 export function validateChatPayload(body: unknown): {
@@ -186,28 +300,34 @@ export function validateChatPayload(body: unknown): {
   message?: string;
   history?: Array<{ role: 'user' | 'model'; content: string }>;
 } {
-  if (!body || typeof body !== 'object') {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
     return { valid: false, error: 'Invalid request body' };
   }
 
   const record = body as Record<string, unknown>;
-  const message = record['message'];
-  if (!message || typeof message !== 'string' || message.trim().length === 0) {
+  const rawMessage = record['message'];
+  if (typeof rawMessage !== 'string') {
     return { valid: false, error: 'Message is required and must be a non-empty string' };
   }
 
-  if (message.length > 1500) {
+  const cleanMessage = sanitizeText(rawMessage, 1500, true);
+  if (cleanMessage.length === 0) {
+    return { valid: false, error: 'Message is required and must be a non-empty string' };
+  }
+
+  if (rawMessage.length > 1500) {
     return { valid: false, error: 'Message exceeds maximum length of 1500 characters' };
   }
 
-  const cleanMessage = message.trim();
   const rawHistory = Array.isArray(record['history']) ? record['history'] : [];
 
   const safeHistory = rawHistory.slice(-10).map((item: unknown) => {
-    const turn = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
+    const turn = (item && typeof item === 'object' && !Array.isArray(item)
+      ? item
+      : {}) as Record<string, unknown>;
     return {
       role: turn['role'] === 'user' ? ('user' as const) : ('model' as const),
-      content: typeof turn['content'] === 'string' ? turn['content'].slice(0, 1500) : '',
+      content: sanitizeText(turn['content'], 1500, true),
     };
   });
 
@@ -218,8 +338,31 @@ export function validateChatPayload(body: unknown): {
   };
 }
 
-const DEFAULT_MODEL = 'gemini-4-hydrogen';
-const FALLBACK_MODELS = ['gemini-3.5-flash-lite'];
+const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
+const FALLBACK_MODELS = ['gemini-4-hydrogen'];
+const modelCooldownUntil = new Map<string, number>();
+
+function isRateLimitError(err: unknown): boolean {
+  const errObj = err as { status?: number; code?: number; message?: string } | null;
+  const status = errObj?.status ?? errObj?.code;
+  const msg = String(errObj?.message || err || '');
+  return status === 429 || msg.includes('RESOURCE_EXHAUSTED') || msg.includes('Rate limit exceeded');
+}
+
+function getCooldownMs(err: unknown): number {
+  const msg = String((err as { message?: string } | null)?.message || err || '');
+  const match = msg.match(/retry in\s+(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?/i);
+  if (match) {
+    const hours = Number(match[1] || 0);
+    const mins = Number(match[2] || 0);
+    const secs = Number(match[3] || 0);
+    const totalMs = (hours * 3600 + mins * 60 + secs) * 1000;
+    if (totalMs > 0) {
+      return Math.min(totalMs, 2 * 60 * 60 * 1000);
+    }
+  }
+  return 15 * 60 * 1000;
+}
 
 function isApiKeyError(err: unknown): boolean {
   const errObj = err as { status?: number; code?: number; message?: string } | null;
@@ -245,29 +388,32 @@ function isPlaceholderApiKey(key: string): boolean {
 }
 
 function formatUpstreamError(err: unknown): string {
+  console.error('Digital Twin upstream failure:', err);
   if (isApiKeyError(err)) {
-    return 'The configured Gemini API key is invalid or unauthorized. Please check or select a valid GEMINI_API_KEY in Settings > Secrets.';
+    return 'The AI assistant service key is currently misconfigured on the server. Please reach out via email or the contact form.';
   }
   const errObj = err as { status?: number; message?: string } | null;
   const rawMessage = errObj?.message || '';
   if (rawMessage.includes('RESOURCE_EXHAUSTED') || errObj?.status === 429) {
-    return 'Gemini API quota exceeded. Please try again shortly or check your API key quota in Settings > Secrets.';
+    return 'The AI assistant is temporarily busy due to request limits. Please try again in a moment.';
   }
-  return rawMessage || 'Failed to generate response from digital twin.';
+  return 'The AI assistant is temporarily unavailable. Please try again shortly or use the contact form.';
 }
 
 export function handleHealthRequest(_req: Request, res: Response): void {
   res.json({
     status: 'ok',
     service: 'ezaz-digital-twin-api',
-    model: DEFAULT_MODEL,
     timestamp: new Date().toISOString(),
   });
 }
 
 export async function handleChatRequest(req: Request, res: Response): Promise<void> {
-  const rateLimit = checkRateLimit(req);
+  const rateLimit = checkRateLimit(req, 'chat');
   if (!rateLimit.allowed) {
+    if (rateLimit.retryAfterSeconds) {
+      res.setHeader('Retry-After', String(rateLimit.retryAfterSeconds));
+    }
     res.status(429).json({
       error: 'Too many requests. Please slow down and try again shortly.',
       retryAfterSeconds: rateLimit.retryAfterSeconds,
@@ -286,7 +432,7 @@ export async function handleChatRequest(req: Request, res: Response): Promise<vo
   const apiKey = process.env['GEMINI_API_KEY'];
   if (!apiKey || isPlaceholderApiKey(apiKey)) {
     res.status(503).json({
-      error: 'GEMINI_API_KEY is not configured or is using a placeholder value. Please select or set a valid API key in Settings > Secrets.',
+      error: 'The AI assistant is not configured right now. Please reach out using the contact form.',
     });
     return;
   }
@@ -329,7 +475,12 @@ export async function handleChatRequest(req: Request, res: Response): Promise<vo
         ]
       : message;
 
-  const modelsToTry = [DEFAULT_MODEL, ...FALLBACK_MODELS];
+  const now = Date.now();
+  const availableModels = [DEFAULT_MODEL, ...FALLBACK_MODELS].filter((model) => {
+    const until = modelCooldownUntil.get(model);
+    return !until || until <= now;
+  });
+  const modelsToTry = availableModels.length > 0 ? availableModels : [DEFAULT_MODEL, ...FALLBACK_MODELS];
 
   let streamedSuccessfully = false;
   let lastError: unknown = null;
@@ -377,13 +528,15 @@ export async function handleChatRequest(req: Request, res: Response): Promise<vo
       }
 
       if (emittedText || !isClientConnected) {
+        modelCooldownUntil.delete(model);
         streamedSuccessfully = true;
         break;
       }
     } catch (err: unknown) {
       lastError = err;
-      const errObj = err as { message?: string };
-      console.warn(`Model ${model} failed:`, errObj?.message || err);
+      if (isRateLimitError(err)) {
+        modelCooldownUntil.set(model, Date.now() + getCooldownMs(err));
+      }
       if (isApiKeyError(err)) {
         break;
       }
@@ -405,29 +558,55 @@ export async function handleChatRequest(req: Request, res: Response): Promise<vo
 }
 
 export async function handleLeadRequest(req: Request, res: Response): Promise<void> {
-  const rateLimit = checkRateLimit(req);
+  const rateLimit = checkRateLimit(req, 'lead');
   if (!rateLimit.allowed) {
-    res.status(429).json({ error: 'Too many requests. Please try again in a few moments.' });
+    if (rateLimit.retryAfterSeconds) {
+      res.setHeader('Retry-After', String(rateLimit.retryAfterSeconds));
+    }
+    res.status(429).json({
+      error: 'Too many submissions. Please wait a minute before trying again.',
+      retryAfterSeconds: rateLimit.retryAfterSeconds,
+    });
     return;
   }
 
-  const body = (req.body || {}) as Record<string, unknown>;
-  const name = body['name'];
-  const email = body['email'];
-  const company = body['company'];
-  const message = body['message'];
+  if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
+    res.status(400).json({ error: 'Invalid request body' });
+    return;
+  }
 
-  if (!name || typeof name !== 'string' || name.trim().length === 0) {
+  const body = req.body as Record<string, unknown>;
+
+  // Honeypot trap: silently accept bot submissions without persisting
+  const honeypot = body['website'] ?? body['honeypot'];
+  if (typeof honeypot === 'string' && honeypot.trim().length > 0) {
+    res.status(200).json({
+      success: true,
+      message: 'Thank you! Your message has been received by Ezaz. He will get back to you shortly.',
+    });
+    return;
+  }
+
+  const cleanName = sanitizeText(body['name'], 100, false);
+  const cleanEmail = sanitizeText(body['email'], 150, false).toLowerCase();
+  const cleanCompany = sanitizeText(body['company'], 150, false);
+  const cleanSubject = sanitizeText(body['subject'], 150, false);
+  const cleanMessage = sanitizeText(body['message'], 2000, true);
+  const rawSource = body['source'];
+  const source: StoredLead['source'] =
+    rawSource === 'contact-form' ? 'contact-form' : 'digital-twin-chat';
+
+  if (cleanName.length === 0) {
     res.status(400).json({ error: 'Name is required' });
     return;
   }
 
-  if (!email || typeof email !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+  if (cleanEmail.length === 0 || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleanEmail)) {
     res.status(400).json({ error: 'A valid email address is required' });
     return;
   }
 
-  if (!message || typeof message !== 'string' || message.trim().length === 0) {
+  if (cleanMessage.length === 0) {
     res.status(400).json({ error: 'Message or inquiry details are required' });
     return;
   }
@@ -435,14 +614,18 @@ export async function handleLeadRequest(req: Request, res: Response): Promise<vo
   const leadId = `lead-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const stored: StoredLead = {
     id: leadId,
-    name: name.trim().slice(0, 150),
-    email: email.trim().toLowerCase().slice(0, 150),
-    company: typeof company === 'string' ? company.trim().slice(0, 150) : '',
-    message: message.trim().slice(0, 2000),
-    source: 'digital-twin-chat',
+    name: cleanName,
+    email: cleanEmail,
+    company: cleanCompany,
+    subject: cleanSubject,
+    message: cleanMessage,
+    source,
     createdAt: new Date().toISOString(),
   };
 
+  if (inMemoryLeads.length >= MAX_STORED_LEADS) {
+    inMemoryLeads.shift();
+  }
   inMemoryLeads.push(stored);
 
   res.status(200).json({

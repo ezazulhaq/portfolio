@@ -1,6 +1,7 @@
 import { Component, OnInit, OnDestroy, inject, PLATFORM_ID, signal, NgZone, ChangeDetectorRef } from '@angular/core';
 import { isPlatformBrowser } from '@angular/common';
 import { DigitalTwinService } from '../digital-twin/digital-twin.service';
+import { ResumeDownloadService } from '../resume/resume-download.service';
 
 @Component({
   selector: 'app-hero',
@@ -13,6 +14,7 @@ export class HeroComponent implements OnInit, OnDestroy {
   private readonly ngZone = inject(NgZone);
   private readonly cdr = inject(ChangeDetectorRef);
   private readonly twinService = inject(DigitalTwinService);
+  protected readonly resumeDownload = inject(ResumeDownloadService);
 
   readonly roles: string[] = [
     'AI Engineer & Agentic Architect',

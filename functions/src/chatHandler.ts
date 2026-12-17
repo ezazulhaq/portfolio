@@ -3,15 +3,15 @@ import { GoogleGenAI } from '@google/genai';
 import { EZAZ_PROFILE_CONTEXT } from './profileContext';
 import { checkRateLimit, validateChatPayload } from './security';
 
-const DEFAULT_MODEL = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
-const FALLBACK_MODELS = ['gemini-3.1-flash-lite', 'gemini-3.5-flash-lite'];
+const DEFAULT_MODEL = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
+const FALLBACK_MODELS = ['gemini-4-hydrogen'];
 
 /**
  * Handles streaming chat interactions with Gemini for Ezazul's Digital Twin
  */
 export async function handleChatRequest(req: Request, res: Response): Promise<void> {
   // 1. Rate Limiting Check
-  const rateLimit = checkRateLimit(req);
+  const rateLimit = checkRateLimit(req, 'chat');
   if (!rateLimit.allowed) {
     res.status(429).json({
       error: 'Too many requests. Please slow down and try again shortly.',
@@ -51,8 +51,10 @@ export async function handleChatRequest(req: Request, res: Response): Promise<vo
   res.write(': keep-alive\n\n');
 
   let isClientConnected = true;
-  req.on('close', () => {
-    isClientConnected = false;
+  res.on('close', () => {
+    if (!res.writableEnded) {
+      isClientConnected = false;
+    }
   });
 
   const ai = new GoogleGenAI({ apiKey });
@@ -110,8 +112,8 @@ export async function handleChatRequest(req: Request, res: Response): Promise<vo
   if (streamedSuccessfully) {
     res.write('data: [DONE]\n\n');
   } else if (isClientConnected) {
-    const errorMessage = lastError?.message || 'Failed to generate response from digital twin.';
-    res.write(`event: error\ndata: ${JSON.stringify({ error: errorMessage })}\n\n`);
+    console.error('Digital Twin streaming failed:', lastError);
+    res.write(`event: error\ndata: ${JSON.stringify({ error: 'The AI assistant is temporarily unavailable. Please try again shortly.' })}\n\n`);
   }
 
   res.end();

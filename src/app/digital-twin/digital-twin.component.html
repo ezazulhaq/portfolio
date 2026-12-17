@@ -77,15 +77,28 @@
     </div>
   </div>
 
-  <!-- Quick Recruiter / Lead Handoff Banner -->
+  <!-- Quick Recruiter / Lead Handoff & Resume Banner -->
   <div class="twin-banner">
     <div class="banner-content">
       <i class="bi bi-briefcase-fill banner-icon"></i>
-      <span>Looking to hire or consult with Ezaz?</span>
+      <span>Hiring or consulting?</span>
     </div>
-    <button type="button" class="banner-cta" (click)="toggleLeadForm()">
-      {{ twinService.showLeadForm() ? 'Close Form' : 'Leave Message' }}
-    </button>
+    <div class="banner-actions">
+      <a
+        [href]="resumeDownload.downloadUrl"
+        [attr.download]="resumeDownload.downloadFilename"
+        (click)="resumeDownload.triggerDownload($event)"
+        [attr.aria-busy]="resumeDownload.isDownloading()"
+        class="banner-cta banner-cta-resume"
+        aria-label="Download full resume PDF"
+      >
+        <i class="bi" [class.bi-file-earmark-arrow-down]="!resumeDownload.isDownloading()" [class.bi-hourglass-split]="resumeDownload.isDownloading()"></i>
+        <span>{{ resumeDownload.isDownloading() ? 'PDF...' : 'Resume PDF' }}</span>
+      </a>
+      <button type="button" class="banner-cta" (click)="toggleLeadForm()">
+        {{ twinService.showLeadForm() ? 'Close Form' : 'Leave Message' }}
+      </button>
+    </div>
   </div>
 
   <!-- Messages Scroll Area -->
@@ -156,15 +169,27 @@
           </div>
         }
 
-        <form (ngSubmit)="submitLeadForm()" class="lead-form-fields">
+        <form [formGroup]="leadForm" (ngSubmit)="submitLeadForm()" class="lead-form-fields" novalidate>
+          <!-- Honeypot field hidden from human visitors -->
+          <div class="hp-field" aria-hidden="true">
+            <label for="lead-website">Website</label>
+            <input
+              id="lead-website"
+              type="text"
+              formControlName="website"
+              tabindex="-1"
+              autocomplete="off"
+            />
+          </div>
+
           <div class="form-group mb-2">
             <label for="lead-name">Your Name *</label>
             <input
               id="lead-name"
               type="text"
               class="form-control"
-              [(ngModel)]="leadData.name"
-              name="name"
+              formControlName="name"
+              maxlength="100"
               placeholder="e.g. Jane Doe"
               required
             />
@@ -176,8 +201,8 @@
               id="lead-email"
               type="email"
               class="form-control"
-              [(ngModel)]="leadData.email"
-              name="email"
+              formControlName="email"
+              maxlength="150"
               placeholder="name@company.com"
               required
             />
@@ -189,8 +214,8 @@
               id="lead-company"
               type="text"
               class="form-control"
-              [(ngModel)]="leadData.company"
-              name="company"
+              formControlName="company"
+              maxlength="150"
               placeholder="e.g. Acme Corp"
             />
           </div>
@@ -201,8 +226,8 @@
               id="lead-msg"
               class="form-control"
               rows="3"
-              [(ngModel)]="leadData.message"
-              name="message"
+              formControlName="message"
+              maxlength="2000"
               placeholder="Tell Ezaz about the role, project, or consulting opportunity..."
               required
             ></textarea>
@@ -212,7 +237,7 @@
             <button
               type="submit"
               class="btn btn-primary btn-sm"
-              [disabled]="twinService.isSubmittingLead() || !leadData.name || !leadData.email || !leadData.message"
+              [disabled]="twinService.isSubmittingLead() || leadForm.invalid"
             >
               @if (twinService.isSubmittingLead()) {
                 <span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>
@@ -273,9 +298,9 @@
         rows="1"
         class="chat-input"
         placeholder="Ask Ezaz's twin anything..."
-        [(ngModel)]="userInput"
+        [formControl]="chatInputControl"
         (keydown)="onTextareaKeydown($event)"
-        [disabled]="twinService.isLoading()"
+        [readonly]="twinService.isLoading()"
         maxlength="1000"
         aria-label="Ask Ezaz's AI Digital Twin"
       ></textarea>
@@ -284,7 +309,7 @@
         type="button"
         class="send-btn"
         (click)="sendCurrentMessage()"
-        [disabled]="twinService.isLoading() || !userInput.trim()"
+        [disabled]="twinService.isLoading() || !chatInputControl.value.trim()"
         title="Send message"
         aria-label="Send message"
       >
@@ -293,8 +318,8 @@
     </div>
 
     <div class="input-meta">
-      <span class="powered-by">Powered by Gemini 3.8 Flash &bull; Cloud Functions</span>
-      <span class="char-count">{{ userInput.length }}/1000</span>
+      <span class="powered-by">Powered by Gemini &bull; Cloud Functions</span>
+      <span class="char-count">{{ chatInputControl.value.length }}/1000</span>
     </div>
   </div>
 </div>

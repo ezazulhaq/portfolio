@@ -13,7 +13,10 @@ export interface LeadSubmission {
   name: string;
   email: string;
   company?: string;
+  subject?: string;
   message: string;
+  source?: 'digital-twin-chat' | 'contact-form';
+  website?: string;
 }
 
 @Injectable({

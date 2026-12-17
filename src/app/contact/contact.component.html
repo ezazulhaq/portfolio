@@ -60,6 +60,7 @@
                             src="https://www.google.com/maps/embed?pb=!1m14!1m12!1m3!1d651.2984272680527!2d72.8799472719743!3d19.106099813304258!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!5e0!3m2!1sen!2sin!4v1706967265783!5m2!1sen!2sin"
                             title="Google Map location showing Marol Naka, Mumbai, India"
                             loading="lazy"
+                            referrerpolicy="no-referrer-when-downgrade"
                             allowfullscreen>
                         </iframe>
                     </div>
@@ -70,9 +71,15 @@
             <div class="col-lg-7 d-flex align-items-stretch">
                 <div class="form-card">
                     @if (!isSubmitted) {
-                        <form (ngSubmit)="onSubmit()" #contactNgForm="ngForm" novalidate>
+                        <form [formGroup]="contactForm" (ngSubmit)="onSubmit()" novalidate>
                             <h3 class="form-title">Send a Direct Message</h3>
                             <p class="form-desc text-muted mb-4">Fill out the form and I will respond to your inquiry promptly.</p>
+
+                            <!-- Invisible honeypot trap -->
+                            <div class="hp-field" aria-hidden="true">
+                                <label for="contact-website">Website</label>
+                                <input type="text" id="contact-website" formControlName="website" tabindex="-1" autocomplete="off">
+                            </div>
 
                             @if (errorMessage) {
                                 <div class="alert alert-danger" role="alert">
@@ -87,14 +94,15 @@
                                         <input type="text"
                                                class="form-control"
                                                id="contact-name"
-                                               name="name"
-                                               [(ngModel)]="contactForm.name"
-                                               #nameInput="ngModel"
+                                               formControlName="name"
+                                               maxlength="100"
                                                required
                                                autocomplete="name"
                                                placeholder="e.g. Jane Doe"
                                                aria-errormessage="name-error">
-                                        <span id="name-error" class="field-error-msg">Please enter your name.</span>
+                                        @if (contactForm.controls.name.touched && contactForm.controls.name.invalid) {
+                                            <span id="name-error" class="field-error-msg d-block">Please enter your name.</span>
+                                        }
                                     </div>
                                 </div>
 
@@ -104,15 +112,15 @@
                                         <input type="email"
                                                class="form-control"
                                                id="contact-email"
-                                               name="email"
-                                               [(ngModel)]="contactForm.email"
-                                               #emailInput="ngModel"
+                                               formControlName="email"
+                                               maxlength="150"
                                                required
-                                               email
                                                autocomplete="email"
                                                placeholder="e.g. jane@example.com"
                                                aria-errormessage="email-error">
-                                        <span id="email-error" class="field-error-msg">Please enter a valid email address.</span>
+                                        @if (contactForm.controls.email.touched && contactForm.controls.email.invalid) {
+                                            <span id="email-error" class="field-error-msg d-block">Please enter a valid email address.</span>
+                                        }
                                     </div>
                                 </div>
 
@@ -122,13 +130,14 @@
                                         <input type="text"
                                                class="form-control"
                                                id="contact-subject"
-                                               name="subject"
-                                               [(ngModel)]="contactForm.subject"
-                                               #subjectInput="ngModel"
+                                               formControlName="subject"
+                                               maxlength="150"
                                                required
                                                placeholder="e.g. Consulting Inquiry / Microservices Project"
                                                aria-errormessage="subject-error">
-                                        <span id="subject-error" class="field-error-msg">Please enter a subject.</span>
+                                        @if (contactForm.controls.subject.touched && contactForm.controls.subject.invalid) {
+                                            <span id="subject-error" class="field-error-msg d-block">Please enter a subject.</span>
+                                        }
                                     </div>
                                 </div>
 
@@ -137,14 +146,15 @@
                                         <label for="contact-message" class="form-label">Message <span class="text-danger">*</span></label>
                                         <textarea class="form-control"
                                                   id="contact-message"
-                                                  name="message"
+                                                  formControlName="message"
+                                                  maxlength="2000"
                                                   rows="6"
-                                                  [(ngModel)]="contactForm.message"
-                                                  #messageInput="ngModel"
                                                   required
                                                   placeholder="Write your message or inquiry details here..."
                                                   aria-errormessage="message-error"></textarea>
-                                        <span id="message-error" class="field-error-msg">Please enter your message.</span>
+                                        @if (contactForm.controls.message.touched && contactForm.controls.message.invalid) {
+                                            <span id="message-error" class="field-error-msg d-block">Please enter your message.</span>
+                                        }
                                     </div>
                                 </div>
 
@@ -166,9 +176,9 @@
                             <div class="success-icon-wrapper mb-3">
                                 <i class="bi bi-check-circle-fill"></i>
                             </div>
-                            <h3 class="success-title">Message Prepared!</h3>
+                            <h3 class="success-title">Message Received!</h3>
                             <p class="success-message text-muted mb-4">
-                                Thank you, <strong>{{ contactForm.name }}</strong>! Your inquiry regarding <em>"{{ contactForm.subject }}"</em> has been prepared. You can immediately launch your default email client to send it directly, or copy the details to your clipboard.
+                                Thank you, <strong>{{ submittedSnapshot.name }}</strong>! Your inquiry regarding <em>"{{ submittedSnapshot.subject }}"</em> has been sent. You can also launch your default email client or copy the details to your clipboard.
                             </p>
 
                             <div class="d-flex flex-wrap justify-content-center gap-2 mb-4">
