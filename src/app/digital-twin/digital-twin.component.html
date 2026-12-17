@@ -301,7 +301,7 @@
         [formControl]="chatInputControl"
         (keydown)="onTextareaKeydown($event)"
         [readonly]="twinService.isLoading()"
-        maxlength="1000"
+        maxlength="200"
         aria-label="Ask Ezaz's AI Digital Twin"
       ></textarea>
 
@@ -309,7 +309,7 @@
         type="button"
         class="send-btn"
         (click)="sendCurrentMessage()"
-        [disabled]="twinService.isLoading() || !chatInputControl.value.trim()"
+        [disabled]="twinService.isLoading() || chatInputControl.invalid || !chatInputControl.value.trim()"
         title="Send message"
         aria-label="Send message"
       >
@@ -319,7 +319,7 @@
 
     <div class="input-meta">
       <span class="powered-by">Powered by Gemini &bull; Cloud Functions</span>
-      <span class="char-count">{{ chatInputControl.value.length }}/1000</span>
+      <span class="char-count">{{ chatInputControl.value.length }}/200</span>
     </div>
   </div>
 </div>

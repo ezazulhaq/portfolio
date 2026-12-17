@@ -310,13 +310,13 @@ export function validateChatPayload(body: unknown): {
     return { valid: false, error: 'Message is required and must be a non-empty string' };
   }
 
-  const cleanMessage = sanitizeText(rawMessage, 1500, true);
+  const cleanMessage = sanitizeText(rawMessage, 200, true);
   if (cleanMessage.length === 0) {
     return { valid: false, error: 'Message is required and must be a non-empty string' };
   }
 
-  if (rawMessage.length > 1500) {
-    return { valid: false, error: 'Message exceeds maximum length of 1500 characters' };
+  if (rawMessage.length > 200) {
+    return { valid: false, error: 'Message exceeds maximum length of 200 characters' };
   }
 
   const rawHistory = Array.isArray(record['history']) ? record['history'] : [];

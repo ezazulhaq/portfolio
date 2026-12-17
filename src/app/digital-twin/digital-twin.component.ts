@@ -31,7 +31,7 @@ export class DigitalTwinComponent implements AfterViewChecked {
 
   readonly chatInputControl = new FormControl('', {
     nonNullable: true,
-    validators: [Validators.maxLength(1000)],
+    validators: [Validators.maxLength(200)],
   });
 
   readonly leadForm = new FormGroup({
@@ -103,7 +103,7 @@ export class DigitalTwinComponent implements AfterViewChecked {
 
   sendCurrentMessage(): void {
     const text = this.chatInputControl.value.trim();
-    if (!text || this.twinService.isLoading()) return;
+    if (!text || this.chatInputControl.invalid || text.length > 200 || this.twinService.isLoading()) return;
 
     this.chatInputControl.setValue('');
     this.twinService.sendMessage(text);
